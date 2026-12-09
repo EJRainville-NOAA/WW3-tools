@@ -1,0 +1,14 @@
+# Sofar Spotter Buoy Summary statistics
+
+# Matchup files (.zarr or .nc) or the Sofar spectral archive (.nc)
+input_files:
+  - /scratch3/NCEPDEV/marine/Edwin.Rainville/sofar_work_dir/spotter_data_spectra.nc
+
+# Optional date range (leave blank for everything)
+start_date:
+end_date:
+
+window_hours: [1, 6]      # one summary CSV per window
+max_gap_hours: 2          # steps longer than this are data gaps and are not counted
+
+outdir: /scratch3/NCEPDEV/marine/Edwin.Rainville/sofar_work_dir/buoy_stats
