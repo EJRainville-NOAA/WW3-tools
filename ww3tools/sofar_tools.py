@@ -901,3 +901,78 @@ def plot_statistics(computed_ds: xr.Dataset,
 
             plt.close(fig)
 # =====================================================
+
+# ============== Drift Statistics =====================
+def load_buoy_positions(paths, start_date=None, end_date=None):
+    """
+    Read buoy_id, time, lat, lon from matchup files (.zarr / .nc) or the
+    Sofar spectral archive (ragged array, recognized by its rowsize variable).
+    Matchups repeat each obs once per init, so duplicates are dropped.
+    """
+    frames = []
+    for path in paths:
+        ds = xr.open_zarr(path) if str(path).rstrip("/").endswith(".zarr") else xr.open_dataset(path)
+        if "rowsize" in ds:   # spectral archive
+            ids = np.repeat(ds["trajectory"].values.astype(object).astype(str), ds["rowsize"].values)
+        else:                 # matchup file
+            ids = ds["buoy_id"].values.astype(object).astype(str)
+        frames.append(pd.DataFrame({
+            "buoy_id": ids,
+            "time": pd.to_datetime(ds["time"].values, unit="s"),
+            "lat": ds["latitude"].values,
+            "lon": ds["longitude"].values,
+        }))
+    df = pd.concat(frames).dropna().drop_duplicates(["buoy_id", "time"])
+    if start_date is not None:
+        df = df[df["time"] >= pd.to_datetime(start_date)]
+    if end_date is not None:
+        df = df[df["time"] <= pd.to_datetime(end_date)]
+    return df.sort_values(["buoy_id", "time"]).reset_index(drop=True)
+
+
+def compute_buoy_drift(positions, window_hours=1, max_gap_hours=2):
+    """
+    Distance each buoy travels in each window (path length: the sum of
+    great-circle distances between consecutive positions).
+
+    - A step longer than max_gap_hours is a data gap and is not counted.
+    - A window is kept only if its steps cover at least 90% of the window,
+      so windows at the start/end of a track or beside a gap are dropped.
+      Its distance is then scaled to the full window length.
+
+    Returns (windows, summary):
+      windows : buoy_id, window_start, distance_km
+      summary : one row per buoy with n_windows, mean_km, max_km, min_km,
+                mean_lat, mean_lon
+    """
+    df = positions.copy()
+    g = df.groupby("buoy_id")
+    lat1, lon1 = np.radians(g["lat"].shift()), np.radians(g["lon"].shift())
+    lat2, lon2 = np.radians(df["lat"]), np.radians(df["lon"])
+    a = np.sin((lat2 - lat1) / 2) ** 2 + np.cos(lat1) * np.cos(lat2) * np.sin((lon2 - lon1) / 2) ** 2
+    df["step_km"] = 2 * 6371.0 * np.arcsin(np.sqrt(a))
+    df["step_h"] = g["time"].diff().dt.total_seconds() / 3600
+
+    steps = df[df["step_h"] <= max_gap_hours].copy()   # also drops each buoy's first row
+    step_start = steps["time"] - pd.to_timedelta(steps["step_h"], unit="h")
+    steps["window_start"] = step_start.dt.floor(f"{window_hours}h")
+
+    windows = steps.groupby(["buoy_id", "window_start"]).agg(
+        distance_km=("step_km", "sum"), hours=("step_h", "sum")).reset_index()
+    windows = windows[windows["hours"] >= 0.9 * window_hours]
+    # Scale to the full window (a 5.5 h window of a 6 h bin, or jittery sampling)
+    windows["distance_km"] *= window_hours / windows["hours"]
+    windows = windows.drop(columns="hours")
+
+    summary = windows.groupby("buoy_id")["distance_km"].agg(
+        n_windows="count", mean_km="mean", max_km="max", min_km="min")
+    # Mean position (longitude averaged on the circle so 359 and 1 give 0, not 180)
+    pos = pd.DataFrame({"buoy_id": positions["buoy_id"], "mean_lat": positions["lat"],
+                        "sin": np.sin(np.radians(positions["lon"])),
+                        "cos": np.cos(np.radians(positions["lon"]))}).groupby("buoy_id").mean()
+    pos["mean_lon"] = np.degrees(np.arctan2(pos["sin"], pos["cos"])) % 360
+    summary = summary.join(pos[["mean_lat", "mean_lon"]])
+    return windows, summary.reset_index()
+
+
+# =====================================================
