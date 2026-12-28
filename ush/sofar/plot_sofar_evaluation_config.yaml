@@ -1,0 +1,44 @@
+# Plot SOFAR Validation Configuration
+time:
+  start: "2026-01-01 00:00"
+  end: "2026-01-05 18:00"
+  
+models:
+  GFS:
+    matchup_path: /scratch3/NCEPDEV/marine/Edwin.Rainville/sofar_work_dir/zarr_matchups/GFS_WAVE_sofar_matchup_2026-01-01_to_2026-01-31.zarr
+    model_base_dir: /scratch3/NCEPDEV/climate/Jessica.Meixner/Data/retrov17_01
+    model_init_glob: "gfs.*/*/products/wave/gridded/global.0p25/gfs.t*z.global.0p25.f000.grib2"
+
+  # Example second model:
+  # GFSv16:
+  #   matchup_path: /path/to/gfsv16_matchup.zarr
+  #   model_base_dir: /path/to/gfsv16_archive
+  #   model_init_glob: "gfs.*/*/products/wave/gridded/global.0p25/gfs.t*z.global.0p25.f000.grib2"
+
+variables:
+  - hs
+  - wnd
+  - mwp
+
+statistics:
+  - mse
+  - rmse
+  - corr
+  - error_std
+  - mean
+  - scatter_index
+  - count
+
+window_hours: 10.0
+outdir: /scratch3/NCEPDEV/marine/Edwin.Rainville/sofar_work_dir/plots
+
+tunnel:
+  host: localhost
+  port: 56739
+  user: Edwin.Rainville
+
+app:
+  enabled: true
+  port: 8050
+  frame_freq: "6h"
+  model_grid_stride: 4
